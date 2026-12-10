@@ -102,22 +102,22 @@ describe('DeckListPage', () => {
     })
   })
 
-  it('imports a decklist without section headings into a new deck', async () => {
+  it('asks for category headings before importing a decklist without sections', async () => {
     const user = userEvent.setup()
-    await navigator.clipboard.writeText('4 Abra MEG 54')
+    await navigator.clipboard.writeText('1 Abra MEG 54\n2 Fragmento Encantado PFL 94')
     renderPage()
 
     await user.click(screen.getByRole('button', { name: 'Importar do clipboard' }))
 
-    const deck = await screen.findByRole('link', { name: /Deck importado/ })
-    expect(within(deck).getByText('4/60')).toBeTruthy()
+    expect((await screen.findByRole('alert')).textContent).toContain('Pokémon, Treinador ou Energia')
+    expect(getDeckStore().getSnapshot()).toEqual({ decks: [], owned: {} })
   })
 
   it.each([
     { decklist: ' \n\t ', error: 'Nenhuma carta encontrada no clipboard' },
-    { decklist: '4 Abra MEG 54\n2 Linha sem impressão', error: 'exige nome, coleção e número' },
-    { decklist: '4 Abra MEG 54\n1 Mewtwo ZZZ 1', error: 'Coleção ZZZ não cadastrada' },
-    { decklist: '4 Abra MEG 54\n57 Abra MEG 54', error: 'Quantidade máxima para esta carta: 60' },
+    { decklist: 'Pokémon:\n4 Abra MEG 54\n2 Linha sem impressão', error: 'exige nome, coleção e número' },
+    { decklist: 'Pokémon:\n4 Abra MEG 54\n1 Mewtwo ZZZ 1', error: 'Coleção ZZZ não cadastrada' },
+    { decklist: 'Pokémon:\n4 Abra MEG 54\n57 Abra MEG 54', error: 'Quantidade máxima para esta carta: 60' },
   ])('keeps existing decks and announces $error when the clipboard list is invalid', async ({ decklist, error }) => {
     const existing = { decks: [{ id: 'd1', name: 'Alakazam', cards: [abra] }], owned: ownedFor([abra]) }
     seed(existing.decks, existing.owned)

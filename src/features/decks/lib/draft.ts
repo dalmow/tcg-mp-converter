@@ -151,7 +151,7 @@ export function buildDeckSave(
   return { ok: true, deck, owned }
 }
 
-const decklistCategories = new Map<string, CardCategory>([
+const DECKLIST_CATEGORIES = new Map<string, CardCategory>([
   ['pokemon', 'pokemon'],
   ['trainer', 'trainer'],
   ['treinador', 'trainer'],
@@ -168,7 +168,7 @@ export function buildDeckImport(
   storedOwned: OwnedMap,
   collections: CollectionConfig,
 ): Result<{ deck: Deck; owned: OwnedMap }> {
-  let category: CardCategory = 'pokemon'
+  let category: CardCategory | undefined
   const cards = new Map<string, DeckCard>()
 
   for (const [index, rawLine] of decklist.split(/\r\n|\r|\n/).entries()) {
@@ -178,12 +178,16 @@ export function buildDeckImport(
     const heading = /^([^:]+):\s*\d*$/.exec(line)
     if (heading) {
       const label = normalizeName(heading[1])
-      const nextCategory = decklistCategories.get(label)
+      const nextCategory = DECKLIST_CATEGORIES.get(label)
       if (nextCategory) {
         category = nextCategory
         continue
       }
       if (label === 'total cards' || label === 'total de cartas' || label === 'total') continue
+    }
+
+    if (!category) {
+      return { ok: false, error: `Linha ${index + 1}: coloque a carta em uma seção Pokémon, Treinador ou Energia` }
     }
 
     const [quantityText, ...cardTokens] = line.split(/\s+/)
