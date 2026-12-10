@@ -1,17 +1,21 @@
-import { CircleAlert, CircleCheck, Plus } from 'lucide-react'
+import { CircleAlert, CircleCheck, ClipboardPlus, Plus } from 'lucide-react'
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { PAGE_META } from '@/shared/lib/pageMeta'
 import { useHydrated } from '@/shared/hooks/useHydrated'
 import { usePageMeta } from '@/shared/hooks/usePageMeta'
+import { useToast } from '@/shared/hooks/useToast'
 import { PageLayout } from '@/shared/layout/PageLayout'
+import { Button } from '@/shared/ui/Button'
 import { ButtonGroup } from '@/shared/ui/ButtonGroup'
 import { Panel } from '@/shared/ui/Panel'
 import { ProgressBar } from '@/shared/ui/ProgressBar'
 import { buttonVariants } from '@/shared/ui/buttonVariants'
 import collections from '@/shared/data/collections.json'
 import { validateDeck } from '@/features/decks/lib/deckRules'
-import { useDeckData } from '@/features/decks/lib/deckStore'
+import { getDeckStore, useDeckData } from '@/features/decks/lib/deckStore'
+import { buildDeckImport } from '@/features/decks/lib/draft'
 import { DECK_SIZE, type Deck, type OwnedMap } from '@/features/decks/types/deck'
 import { cn } from '@/shared/lib/utils'
 import { deckPath, ROUTES } from '@/shared/lib/routes'
@@ -54,9 +58,38 @@ function DeckBlock({ deck, owned }: { deck: Deck; owned: OwnedMap }) {
 export default function DeckListPage() {
   usePageMeta(PAGE_META.decks)
   const { decks, owned } = useDeckData()
+  const toast = useToast()
+  const [importing, setImporting] = useState(false)
   // Decks live in localStorage, so the prerendered page has none; rendering the grid only once
   // hydrated avoids pushing already painted tiles around (layout shift) when the stored decks appear.
   const hydrated = useHydrated()
+
+  async function importDeck() {
+    setImporting(true)
+    let decklist: string
+    try {
+      decklist = await navigator.clipboard.readText()
+    } catch {
+      toast.error('Não foi possível ler o clipboard')
+      return
+    } finally {
+      setImporting(false)
+    }
+
+    const store = getDeckStore()
+    const result = buildDeckImport(decklist, crypto.randomUUID(), store.getSnapshot().owned, collections)
+    if (!result.ok) {
+      toast.error(result.error)
+      return
+    }
+
+    try {
+      store.saveDeck(result.deck, result.owned)
+      toast.success('Deck importado')
+    } catch {
+      toast.error('Não foi possível salvar o deck importado')
+    }
+  }
 
   return (
     <PageLayout
@@ -72,6 +105,17 @@ export default function DeckListPage() {
           >
             <Plus aria-hidden className="size-4.5" />
           </Link>
+          <Button
+            type="button"
+            aria-label="Importar do clipboard"
+            title="Importar do clipboard"
+            size="icon"
+            className="w-11"
+            disabled={importing}
+            onClick={importDeck}
+          >
+            <ClipboardPlus aria-hidden className="size-4.5" />
+          </Button>
         </ButtonGroup>
       }
     >

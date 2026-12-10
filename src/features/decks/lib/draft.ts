@@ -1,8 +1,8 @@
 import type { CollectionConfig } from '@/shared/types/domain'
-import { parseCard } from './cardParser'
+import { normalizeName, parseCard } from './cardParser'
 import { addDeckCard, totalQuantity } from './deckRules'
 import { isCountAtLeast } from '@/features/decks/types/deck'
-import type { CardCategory, Deck, DeckCard, OwnedMap } from '@/features/decks/types/deck'
+import type { CardCategory, Deck, DeckCard, OwnedMap, Result } from '@/features/decks/types/deck'
 import { parseIntegerText } from '@/shared/lib/integer'
 import { parseOwnedText } from './rowLogic'
 
@@ -149,4 +149,71 @@ export function buildDeckSave(
 
   if (nameError || Object.keys(rowErrors).length > 0) return { ok: false, nameError, rowErrors }
   return { ok: true, deck, owned }
+}
+
+const decklistCategories = new Map<string, CardCategory>([
+  ['pokemon', 'pokemon'],
+  ['trainer', 'trainer'],
+  ['treinador', 'trainer'],
+  ['treinadores', 'trainer'],
+  ['energy', 'energy'],
+  ['energia', 'energy'],
+  ['energias', 'energy'],
+])
+
+/** Reads a pasted decklist into the same atomic save as a deck built in the editor. */
+export function buildDeckImport(
+  decklist: string,
+  id: string,
+  storedOwned: OwnedMap,
+  collections: CollectionConfig,
+): Result<{ deck: Deck; owned: OwnedMap }> {
+  let category: CardCategory = 'pokemon'
+  const cards = new Map<string, DeckCard>()
+
+  for (const [index, rawLine] of decklist.split(/\r\n|\r|\n/).entries()) {
+    const line = rawLine.trim()
+    if (!line) continue
+
+    const heading = /^([^:]+):\s*\d*$/.exec(line)
+    if (heading) {
+      const label = normalizeName(heading[1])
+      const nextCategory = decklistCategories.get(label)
+      if (nextCategory) {
+        category = nextCategory
+        continue
+      }
+      if (label === 'total cards' || label === 'total de cartas' || label === 'total') continue
+    }
+
+    const [quantityText, ...cardTokens] = line.split(/\s+/)
+    const quantity = parseIntegerText(quantityText)
+    if (!isCountAtLeast(quantity, 1) || cardTokens.length === 0) {
+      return { ok: false, error: `Linha ${index + 1}: use quantidade e nome da carta` }
+    }
+
+    const cardText = cardTokens.join(' ')
+    // Exported trainers can include a printing, but the deck model identifies them by name.
+    const printedTrainer = category === 'trainer' ? parseCard('pokemon', cardText, collections) : null
+    const parsed = parseCard(category, printedTrainer?.ok ? printedTrainer.card.name : cardText, collections)
+    if (!parsed.ok) return { ok: false, error: `Linha ${index + 1}: ${parsed.error}` }
+
+    const { key, displayName } = parsed.card
+    const existing = cards.get(key)
+    if (existing && existing.category !== category) {
+      return { ok: false, error: `Linha ${index + 1}: carta repetida em outra categoria` }
+    }
+    if (existing) {
+      existing.quantity += quantity
+    } else {
+      cards.set(key, { key, displayName, category, quantity })
+    }
+  }
+
+  if (!cards.size) return { ok: false, error: 'Nenhuma carta encontrada no clipboard' }
+
+  const deck: Deck = { id, name: 'Deck importado', cards: [...cards.values()] }
+  const result = buildDeckSave({ id, name: deck.name, rows: rowsFromDeck(deck) }, storedOwned, collections)
+  if (result.ok) return result
+  return { ok: false, error: Object.values(result.rowErrors)[0] ?? 'Não foi possível importar o deck' }
 }
